@@ -163,7 +163,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: backend
-          image: "ghcr.io/goodtribes-org/asylguiden.se/backend:be55d88552783598411372e9431ddcd8bac98642"
+          image: "ghcr.io/goodtribes-org/asylguiden.se/backend:2550d23da959543e40033c227b0b8941c1f51495"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 1337
@@ -231,7 +231,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: frontend
-          image: "ghcr.io/goodtribes-org/asylguiden.se/frontend:be55d88552783598411372e9431ddcd8bac98642"
+          image: "ghcr.io/goodtribes-org/asylguiden.se/frontend:2550d23da959543e40033c227b0b8941c1f51495"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
@@ -415,7 +415,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:be55d88552783598411372e9431ddcd8bac98642"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:2550d23da959543e40033c227b0b8941c1f51495"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=eurostat"]
               env:
@@ -463,7 +463,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:be55d88552783598411372e9431ddcd8bac98642"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:2550d23da959543e40033c227b0b8941c1f51495"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=frontex"]
               env:
@@ -511,7 +511,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:be55d88552783598411372e9431ddcd8bac98642"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:2550d23da959543e40033c227b0b8941c1f51495"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=migrationsverket"]
               env:
@@ -559,7 +559,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:be55d88552783598411372e9431ddcd8bac98642"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:2550d23da959543e40033c227b0b8941c1f51495"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=migrationsverket-excel"]
               env:
@@ -607,7 +607,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:be55d88552783598411372e9431ddcd8bac98642"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:2550d23da959543e40033c227b0b8941c1f51495"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=scb"]
               env:
@@ -655,7 +655,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:be55d88552783598411372e9431ddcd8bac98642"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:2550d23da959543e40033c227b0b8941c1f51495"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=unhcr"]
               env:
