@@ -276,7 +276,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: frontend
-          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:8e44c142b4907154902db1c62b1233c3485c22d4"
+          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:ae65ed417f31b0fbee0e036ff10339787fbb41e6"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
@@ -685,6 +685,58 @@ spec:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
+  name: goodtribes-cron-digest
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  schedule: "0 8 * * 1"
+  timeZone: "Europe/Stockholm"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 360
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: goodtribes
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          containers:
+            - name: cron
+              image: "curlimages/curl:8.11.1"
+              securityContext:
+                allowPrivilegeEscalation: false
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  curl -sfS --max-time 300 -X POST \
+                    -H "Authorization: Bearer $CRON_SECRET" \
+                    -H "Content-Type: application/json" \
+                    http://goodtribes-frontend:3000/api/cron/digest
+              envFrom:
+                - secretRef:
+                    name: goodtribes-secret
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+---
+# Source: goodtribes/templates/app-cronjobs.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
   name: goodtribes-cron-process-outbox
   namespace: goodtribes
   labels:
@@ -692,6 +744,7 @@ metadata:
     app.kubernetes.io/part-of: goodtribes
 spec:
   schedule: "*/5 * * * *"
+  timeZone: "Europe/Stockholm"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
