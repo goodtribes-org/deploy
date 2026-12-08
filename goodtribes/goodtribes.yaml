@@ -276,7 +276,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: frontend
-          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:cdd767075e6d9c4b0f343565acfc2d507b7eec17"
+          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:9af421c0192e33a842a3e93fcb6559f06ac86a6f"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
@@ -680,6 +680,57 @@ spec:
                 - 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG'
             initialDelaySeconds: 15
             periodSeconds: 20
+---
+# Source: goodtribes/templates/app-cronjobs.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: goodtribes-cron-process-outbox
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 180
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: goodtribes
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          containers:
+            - name: cron
+              image: "curlimages/curl:8.11.1"
+              securityContext:
+                allowPrivilegeEscalation: false
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  curl -sfS --max-time 120 -X POST \
+                    -H "Authorization: Bearer $CRON_SECRET" \
+                    -H "Content-Type: application/json" \
+                    http://goodtribes-frontend:3000/api/cron/process-outbox
+              envFrom:
+                - secretRef:
+                    name: goodtribes-secret
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
 ---
 # Source: goodtribes/templates/github-sync-cronjob.yaml
 apiVersion: batch/v1
