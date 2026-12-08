@@ -97,6 +97,30 @@ spec:
     app.kubernetes.io/name: frontend
     app.kubernetes.io/part-of: asylguiden
 ---
+# Source: asylguiden/templates/mcp-service.yaml
+# Cluster-internal only: reachable as http://asylguiden-mcp:<port> from pods in
+# the namespace. There is deliberately no Ingress route or hostname for it —
+# external access would be a separate decision with ops.
+apiVersion: v1
+kind: Service
+metadata:
+  name: asylguiden-mcp
+  namespace: asylguiden
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: asylguiden
+    app.kubernetes.io/name: mcp
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3100
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: mcp
+    app.kubernetes.io/part-of: asylguiden
+---
 # Source: asylguiden/templates/meilisearch-service.yaml
 apiVersion: v1
 kind: Service
@@ -163,7 +187,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: backend
-          image: "ghcr.io/goodtribes-org/asylguiden.se/backend:ca070873f7cd4fea49a60a8ab838980a635120be"
+          image: "ghcr.io/goodtribes-org/asylguiden.se/backend:405785834471a1a136edf52f7f57bcd87daf49a1"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 1337
@@ -231,7 +255,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: frontend
-          image: "ghcr.io/goodtribes-org/asylguiden.se/frontend:ca070873f7cd4fea49a60a8ab838980a635120be"
+          image: "ghcr.io/goodtribes-org/asylguiden.se/frontend:405785834471a1a136edf52f7f57bcd87daf49a1"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
@@ -257,6 +281,89 @@ spec:
               path: /
               port: 3000
             initialDelaySeconds: 30
+            periodSeconds: 30
+---
+# Source: asylguiden/templates/mcp-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asylguiden-mcp
+  namespace: asylguiden
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: asylguiden
+    app.kubernetes.io/name: mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp
+      app.kubernetes.io/part-of: asylguiden
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mcp
+        app.kubernetes.io/part-of: asylguiden
+    spec:
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      # The image already runs as the unprivileged `mcp` user (uid/gid 1001, see
+      # mcp/Dockerfile); this makes the kubelet refuse to start it as anything else.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: "ghcr.io/goodtribes-org/asylguiden.se/mcp:405785834471a1a136edf52f7f57bcd87daf49a1"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3100
+              protocol: TCP
+          # Its own Secret, not asylguiden-secret: that one holds the frontend's
+          # STRAPI_API_TOKEN (same key name, not read-only) and MEILI_MASTER_KEY,
+          # neither of which this read-only service may see. See mcp.secretName.
+          envFrom:
+            - secretRef:
+                name: asylguiden-mcp-secret
+          env:
+            - name: PORT
+              value: "3100"
+            - name: LOG_LEVEL
+              value: "info"
+            - name: MEILI_HOST
+              value: "http://asylguiden-meilisearch:7700"
+            - name: STRAPI_URL
+              value: "http://asylguiden-backend:1337"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          # /healthz is unauthenticated and bypasses the rate limiter (mcp/src/server.ts),
+          # so probes never need the token and never eat into a consumer's budget.
+          # Do not probe /mcp: it answers 401 without a token.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
             periodSeconds: 30
 ---
 # Source: asylguiden/templates/meilisearch-deployment.yaml
@@ -415,7 +522,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:ca070873f7cd4fea49a60a8ab838980a635120be"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:405785834471a1a136edf52f7f57bcd87daf49a1"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=eurostat"]
               env:
@@ -463,7 +570,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:ca070873f7cd4fea49a60a8ab838980a635120be"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:405785834471a1a136edf52f7f57bcd87daf49a1"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=frontex"]
               env:
@@ -511,7 +618,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:ca070873f7cd4fea49a60a8ab838980a635120be"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:405785834471a1a136edf52f7f57bcd87daf49a1"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=migrationsverket"]
               env:
@@ -559,7 +666,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:ca070873f7cd4fea49a60a8ab838980a635120be"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:405785834471a1a136edf52f7f57bcd87daf49a1"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=migrationsverket-excel"]
               env:
@@ -607,7 +714,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:ca070873f7cd4fea49a60a8ab838980a635120be"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:405785834471a1a136edf52f7f57bcd87daf49a1"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=scb"]
               env:
@@ -655,7 +762,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:ca070873f7cd4fea49a60a8ab838980a635120be"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:405785834471a1a136edf52f7f57bcd87daf49a1"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=unhcr"]
               env:
