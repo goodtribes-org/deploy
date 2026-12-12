@@ -276,7 +276,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: frontend
-          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:269d96efa4dbc380479c6b1ffe55cebc98b70e4d"
+          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:8b62b5fba1b357c7bd8c723e064802265fb270cc"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
