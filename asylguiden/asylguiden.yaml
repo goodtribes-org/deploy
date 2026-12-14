@@ -172,7 +172,7 @@ metadata:
     app.kubernetes.io/part-of: asylguiden
     app.kubernetes.io/name: backend
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: backend
@@ -240,7 +240,7 @@ metadata:
     app.kubernetes.io/part-of: asylguiden
     app.kubernetes.io/name: frontend
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: frontend
@@ -294,7 +294,7 @@ metadata:
     app.kubernetes.io/part-of: asylguiden
     app.kubernetes.io/name: mcp
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: mcp
@@ -504,7 +504,7 @@ spec:
   # Rendered explicitly, including when false. Leaving it out is what let a
   # manual `suspend: true` survive unnoticed — ArgoCD cannot heal a field the
   # desired state never mentions.
-  suspend: false
+  suspend: true
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
@@ -696,7 +696,7 @@ spec:
   # Rendered explicitly, including when false. Leaving it out is what let a
   # manual `suspend: true` survive unnoticed — ArgoCD cannot heal a field the
   # desired state never mentions.
-  suspend: false
+  suspend: true
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
@@ -744,7 +744,7 @@ spec:
   # Rendered explicitly, including when false. Leaving it out is what let a
   # manual `suspend: true` survive unnoticed — ArgoCD cannot heal a field the
   # desired state never mentions.
-  suspend: false
+  suspend: true
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
