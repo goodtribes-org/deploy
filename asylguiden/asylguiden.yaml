@@ -187,7 +187,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: backend
-          image: "ghcr.io/goodtribes-org/asylguiden.se/backend:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+          image: "ghcr.io/goodtribes-org/asylguiden.se/backend:989b4ac087be5f28d1268b130f3e9f5826d7a399"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 1337
@@ -255,7 +255,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: frontend
-          image: "ghcr.io/goodtribes-org/asylguiden.se/frontend:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+          image: "ghcr.io/goodtribes-org/asylguiden.se/frontend:989b4ac087be5f28d1268b130f3e9f5826d7a399"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
@@ -317,7 +317,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp
-          image: "ghcr.io/goodtribes-org/asylguiden.se/mcp:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+          image: "ghcr.io/goodtribes-org/asylguiden.se/mcp:989b4ac087be5f28d1268b130f3e9f5826d7a399"
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -522,9 +522,57 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:989b4ac087be5f28d1268b130f3e9f5826d7a399"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=eurostat"]
+              env:
+                - name: STRAPI_URL
+                  value: "http://asylguiden-backend:1337"
+                - name: LOG_LEVEL
+                  value: "info"
+                - name: STRAPI_API_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: asylguiden-secret
+                      key: COLLECTOR_STRAPI_API_TOKEN
+---
+# Source: asylguiden/templates/collector-cronjob.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: asylguiden-collector-freshness
+  namespace: asylguiden
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: asylguiden
+    app.kubernetes.io/name: collector
+    app.kubernetes.io/component: freshness
+spec:
+  schedule: "0 5 * * 2"
+  # Rendered explicitly, including when false. Leaving it out is what let a
+  # manual `suspend: true` survive unnoticed — ArgoCD cannot heal a field the
+  # desired state never mentions.
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: collector
+            app.kubernetes.io/part-of: asylguiden
+            app.kubernetes.io/component: freshness
+        spec:
+          imagePullSecrets:
+            - name: ghcr-pull-secret
+          restartPolicy: OnFailure
+          containers:
+            - name: collector
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:989b4ac087be5f28d1268b130f3e9f5826d7a399"
+              imagePullPolicy: IfNotPresent
+              args: ["--once", "--collector=freshness"]
               env:
                 - name: STRAPI_URL
                   value: "http://asylguiden-backend:1337"
@@ -570,7 +618,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:989b4ac087be5f28d1268b130f3e9f5826d7a399"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=frontex"]
               env:
@@ -618,7 +666,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:989b4ac087be5f28d1268b130f3e9f5826d7a399"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=migrationsverket"]
               env:
@@ -666,9 +714,57 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:989b4ac087be5f28d1268b130f3e9f5826d7a399"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=migrationsverket-excel"]
+              env:
+                - name: STRAPI_URL
+                  value: "http://asylguiden-backend:1337"
+                - name: LOG_LEVEL
+                  value: "info"
+                - name: STRAPI_API_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: asylguiden-secret
+                      key: COLLECTOR_STRAPI_API_TOKEN
+---
+# Source: asylguiden/templates/collector-cronjob.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: asylguiden-collector-migrationsverket-guides
+  namespace: asylguiden
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: asylguiden
+    app.kubernetes.io/name: collector
+    app.kubernetes.io/component: migrationsverket-guides
+spec:
+  schedule: "0 12 * * 1"
+  # Rendered explicitly, including when false. Leaving it out is what let a
+  # manual `suspend: true` survive unnoticed — ArgoCD cannot heal a field the
+  # desired state never mentions.
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: collector
+            app.kubernetes.io/part-of: asylguiden
+            app.kubernetes.io/component: migrationsverket-guides
+        spec:
+          imagePullSecrets:
+            - name: ghcr-pull-secret
+          restartPolicy: OnFailure
+          containers:
+            - name: collector
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:989b4ac087be5f28d1268b130f3e9f5826d7a399"
+              imagePullPolicy: IfNotPresent
+              args: ["--once", "--collector=migrationsverket-guides"]
               env:
                 - name: STRAPI_URL
                   value: "http://asylguiden-backend:1337"
@@ -714,7 +810,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:989b4ac087be5f28d1268b130f3e9f5826d7a399"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=scb"]
               env:
@@ -762,7 +858,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: collector
-              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:c0cf3a9820e2bdebd0df7e84ef4b81d7f80b0969"
+              image: "ghcr.io/goodtribes-org/asylguiden.se/collector:989b4ac087be5f28d1268b130f3e9f5826d7a399"
               imagePullPolicy: IfNotPresent
               args: ["--once", "--collector=unhcr"]
               env:
