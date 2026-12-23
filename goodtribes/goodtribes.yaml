@@ -19,8 +19,8 @@ metadata:
 # Math (steady-state, 1 replica each, current chart/values.yaml):
 #   requests: frontend 200m/256Mi + postgres 250m/512Mi + meilisearch
 #     250m/512Mi + redis 50m/64Mi + minio 100m/256Mi = ~850m / ~1.6Gi
-#   limits:   1000m/512Mi + 1000m/1Gi + 1000m/1Gi + 250m/256Mi + 500m/512Mi
-#     = ~3.75 cores / ~3.25Gi
+#   limits:   2000m/768Mi + 1000m/1Gi + 1000m/1Gi + 250m/256Mi + 500m/512Mi
+#     = ~4.75 cores / ~3.5Gi
 #   Plus headroom for the frontend HPA's documented ceiling (5 replicas,
 #   currently disabled) adding up to ~4 more replicas' worth, and a couple
 #   of concurrent transient CronJob/Job pods at the LimitRange defaults
@@ -276,7 +276,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: frontend
-          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:353a9b78e83d92fede76b2a794bee673679d44a4"
+          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:705db4f2c6e9eb82edea6308281c3a71b426a52c"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
@@ -295,7 +295,7 @@ spec:
           resources:
             limits:
               cpu: 2000m
-              memory: 512Mi
+              memory: 768Mi
             requests:
               cpu: 200m
               memory: 256Mi
@@ -309,6 +309,8 @@ spec:
               value: "http://goodtribes-meilisearch:7700"
             - name: NEXT_PUBLIC_STORAGE_URL
               value: "https://goodtribes.org/storage"
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=448"
             - name: S3_ENDPOINT
               value: "http://goodtribes-minio:9000"
             - name: S3_PRIVATE_BUCKET
