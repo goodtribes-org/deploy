@@ -1,0 +1,1066 @@
+---
+# Source: goodtribes/templates/namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: goodtribes
+---
+# Source: goodtribes/templates/resourcequota.yaml
+# Caps total namespace resource consumption — directly relevant to the
+# 2026-08-23 outage (node-level resource starvation from too much scheduled
+# at once): even with per-workload requests/limits now set correctly, this
+# is the backstop that stops a *future* addition (a new workload, a runaway
+# CronJob, replicaCount bumped without thinking) from silently repeating
+# that failure mode. Sized generously above today's actual steady-state
+# usage, not tightly — its job is to catch genuine runaway growth, not to
+# micromanage day-to-day scheduling (that's what per-workload
+# requests/limits and node capacity are for).
+#
+# Math (steady-state, 1 replica each, current chart/values.yaml):
+#   requests: frontend 200m/256Mi + postgres 250m/512Mi + meilisearch
+#     250m/512Mi + redis 50m/64Mi + minio 100m/256Mi = ~850m / ~1.6Gi
+#   limits:   2000m/768Mi + 1000m/1Gi + 1000m/1Gi + 250m/256Mi + 500m/512Mi
+#     = ~4.75 cores / ~3.5Gi
+#   Plus headroom for the frontend HPA's documented ceiling (5 replicas,
+#   currently disabled) adding up to ~4 more replicas' worth, and a couple
+#   of concurrent transient CronJob/Job pods at the LimitRange defaults
+#   above. The values below leave roughly 1.5-2x margin over that combined
+#   estimate — revisit once real usage is visible via Prometheus/Grafana.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: goodtribes-namespace-quota
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  hard:
+    requests.cpu: "3"
+    requests.memory: 4Gi
+    limits.cpu: "10"
+    limits.memory: 8Gi
+---
+# Source: goodtribes/templates/limitrange.yaml
+# Every Deployment container already sets its own explicit resources, but
+# the various CronJob/Job containers (postgres-backup, minio-backup,
+# minio-init, github-sync) don't — this provides a default so none of them
+# are rejected outright once the ResourceQuota below is active (a
+# ResourceQuota scoping requests.cpu/requests.memory requires every pod to
+# specify a request, with no exception for one-shot Jobs). Sized generously
+# for what a curl/mc/pg_dump client process actually needs.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: goodtribes-default-limits
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      default:
+        cpu: 500m
+        memory: 256Mi
+---
+# Source: goodtribes/templates/frontend-pdb.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: goodtribes-frontend
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+      app.kubernetes.io/part-of: goodtribes
+---
+# Source: goodtribes/templates/ghcr-pull-secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ghcr-pull-secret
+  namespace: goodtribes
+type: kubernetes.io/dockerconfigjson
+data:
+  .dockerconfigjson: eyJhdXRocyI6eyJnaGNyLmlvIjp7ImF1dGgiOiJUbWxyYkdGelIzVnVibUZ6T21kb2IxOWlaVlpWZEd0cVVITmtaREZWU1ZCMlUxUXdkRWRYU0dwbVdrMWpaell3TjJ4RU4xST0ifX19
+---
+# Source: goodtribes/templates/meilisearch-pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: goodtribes-meilisearch
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+# Source: goodtribes/templates/minio-pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: goodtribes-minio
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+---
+# Source: goodtribes/templates/postgres-pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: goodtribes-postgres
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+# Source: goodtribes/templates/frontend-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: goodtribes-frontend
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+  annotations:
+    # Standard annotation-based scrape discovery — works with a plain
+    # Prometheus kubernetes_sd_configs setup, unlike a ServiceMonitor which
+    # needs the Prometheus Operator CRDs installed. /api/metrics itself
+    # requires a CRON_SECRET bearer token (see its route), so a scrape
+    # config also needs `bearer_token`/`bearer_token_file` set to that value.
+    prometheus.io/scrape: "true"
+    prometheus.io/path: "/api/metrics"
+    prometheus.io/port: "3000"
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/part-of: goodtribes
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+# Source: goodtribes/templates/meilisearch-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: goodtribes-meilisearch
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  selector:
+    app.kubernetes.io/name: meilisearch
+    app.kubernetes.io/part-of: goodtribes
+  ports:
+    - port: 7700
+      targetPort: 7700
+---
+# Source: goodtribes/templates/minio-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: goodtribes-minio
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  selector:
+    app.kubernetes.io/name: minio
+    app.kubernetes.io/part-of: goodtribes
+  ports:
+    - name: api
+      port: 9000
+      targetPort: 9000
+    - name: console
+      port: 9001
+      targetPort: 9001
+---
+# Source: goodtribes/templates/postgres-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: goodtribes-postgres
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: goodtribes
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+# Source: goodtribes/templates/redis-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: goodtribes-redis
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  selector:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: goodtribes
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+# Source: goodtribes/templates/frontend-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: goodtribes-frontend
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+    app.kubernetes.io/name: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+      app.kubernetes.io/part-of: goodtribes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+        app.kubernetes.io/part-of: goodtribes
+    spec:
+      # Nothing in this pod talks to the Kubernetes API — the auto-mounted
+      # default-ServiceAccount token would be unused attack surface.
+      automountServiceAccountToken: false
+      # Matches the Dockerfile's own `USER nextjs` (uid/gid 1001) exactly —
+      # this is defense-in-depth confirming what the image already does,
+      # not a behavior change: entrypoint.sh only runs `prisma migrate
+      # deploy` then execs node, neither needs root.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      containers:
+        - name: frontend
+          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:c65801f9d17f2e97c5bb2f9e5dd587288c98763c"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          # Unconditional as of the ResourceQuota/LimitRange addition below —
+          # a namespace ResourceQuota scoping requests.cpu/requests.memory
+          # rejects any pod that omits a request outright, so this could no
+          # longer stay gated behind autoscaling.enabled without breaking
+          # scheduling entirely. Previously only applied when autoscaling
+          # was on (to avoid silently changing the single-replica
+          # deployment's QoS class) — that concern is now moot since every
+          # pod needs a request either way.
+          resources:
+            limits:
+              cpu: 2000m
+              memory: 768Mi
+            requests:
+              cpu: 200m
+              memory: 256Mi
+          envFrom:
+            - secretRef:
+                name: goodtribes-secret
+          env:
+            - name: DATABASE_CONNECTION_LIMIT
+              value: "10"
+            - name: NEXT_PUBLIC_MEILI_HOST
+              value: "http://goodtribes-meilisearch:7700"
+            - name: NEXT_PUBLIC_STORAGE_URL
+              value: "https://goodtribes.org/storage"
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=448"
+            - name: S3_ENDPOINT
+              value: "http://goodtribes-minio:9000"
+            - name: S3_PRIVATE_BUCKET
+              value: "goodtribes-private"
+            - name: S3_PUBLIC_BUCKET
+              value: "goodtribes-public"
+          # EMERGENCY REVERT 2026-08-23: readiness was pointed at /api/health
+          # (DB+Redis check) for one deploy cycle. That makes ALL frontend
+          # pods NotReady whenever DB/Redis is unreachable for any reason,
+          # which drops the Service to zero endpoints and makes Traefik
+          # return its generic "no route" 404 for every path — indistinguishable
+          # from a routing outage from the outside, and it happened right
+          # after this went live. Reverted to "/" (plain process-alive check)
+          # to restore traffic while the actual DB/Redis reachability issue
+          # is root-caused with real cluster access. Re-apply the DB+Redis
+          # readiness check once that's confirmed fixed — see CLAUDE.md.
+          # timeoutSeconds is explicit because the default is 1s, and 1s is
+          # not enough for this probe: "/" returns a 307 to "/sv" and kubelet
+          # follows it, so the budget covers a redirect AND a full SSR render.
+          # Idle that is ~5ms + ~80ms, but measured at 12 concurrent requests
+          # the round trip is 1.0-1.4s — i.e. it blows a 1s budget under quite
+          # ordinary load. That is what produced the frontend's 15 restarts:
+          # three consecutive liveness misses during a traffic burst, killing
+          # the pod at exactly its busiest moment.
+          #
+          # Readiness matters even more than liveness here. At a single
+          # replica a readiness miss empties the Service's endpoint list and
+          # Traefik answers every path with its generic 404 — the same
+          # user-visible outage the EMERGENCY REVERT above describes, just
+          # reached through load instead of a DB blip.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            # 3 misses (~90s) was tight enough that a burst could restart a
+            # pod that was merely busy, never unhealthy. Liveness should catch
+            # a wedged process, not slow responses.
+            failureThreshold: 6
+---
+# Source: goodtribes/templates/meilisearch-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: goodtribes-meilisearch
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+    app.kubernetes.io/name: meilisearch
+spec:
+  replicas: 1
+  # See the comment on the postgres Deployment's strategy — same reasoning:
+  # a single ReadWriteOnce PVC can't be mounted by an old and new pod at
+  # once, so Recreate is the correct choice, not an oversight.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: meilisearch
+      app.kubernetes.io/part-of: goodtribes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: meilisearch
+        app.kubernetes.io/part-of: goodtribes
+    spec:
+      # Nothing here talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      containers:
+        - name: meilisearch
+          image: "getmeili/meilisearch:v1.6"
+          imagePullPolicy: IfNotPresent
+          # See the comment on the postgres Deployment's securityContext —
+          # same reasoning: allowPrivilegeEscalation:false is always safe,
+          # but this image's handling of its mounted PVC on first boot is
+          # unverified without live testing, so runAsNonRoot/capability
+          # drops are left for a human with cluster access.
+          securityContext:
+            allowPrivilegeEscalation: false
+          ports:
+            - containerPort: 7700
+              protocol: TCP
+          resources:
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 512Mi
+          envFrom:
+            - secretRef:
+                name: goodtribes-secret
+          env:
+            - name: MEILI_ENV
+              value: "production"
+          volumeMounts:
+            - name: meili-data
+              mountPath: /meili_data
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 7700
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 7700
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: meili-data
+          persistentVolumeClaim:
+            claimName: goodtribes-meilisearch
+---
+# Source: goodtribes/templates/minio-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: goodtribes-minio
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+    app.kubernetes.io/name: minio
+spec:
+  replicas: 1
+  # See the comment on the postgres Deployment's strategy — same reasoning:
+  # a single ReadWriteOnce PVC can't be mounted by an old and new pod at
+  # once, so Recreate is the correct choice, not an oversight.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: minio
+      app.kubernetes.io/part-of: goodtribes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: minio
+        app.kubernetes.io/part-of: goodtribes
+    spec:
+      # Nothing here talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      containers:
+        - name: minio
+          image: "ghcr.io/goodtribes-org/goodtribes.org/minio:RELEASE.2025-09-07T16-13-09Z"
+          imagePullPolicy: IfNotPresent
+          command: ["minio", "server", "/data", "--console-address", ":9001"]
+          # See the comment on the postgres Deployment's securityContext —
+          # same reasoning: allowPrivilegeEscalation:false is always safe,
+          # but this image's handling of its mounted PVC on first boot is
+          # unverified without live testing, so runAsNonRoot/capability
+          # drops are left for a human with cluster access.
+          securityContext:
+            allowPrivilegeEscalation: false
+          ports:
+            - containerPort: 9000
+              protocol: TCP
+            - containerPort: 9001
+              protocol: TCP
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          envFrom:
+            - secretRef:
+                name: goodtribes-secret
+          env:
+          volumeMounts:
+            - name: minio-data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /minio/health/ready
+              port: 9000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: 9000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: minio-data
+          persistentVolumeClaim:
+            claimName: goodtribes-minio
+---
+# Source: goodtribes/templates/postgres-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: goodtribes-postgres
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+    app.kubernetes.io/name: postgres
+spec:
+  replicas: 1
+  # Recreate, not RollingUpdate, is intentional here: a single replica with a
+  # ReadWriteOnce PVC can't have an old and new pod both mount the volume at
+  # once, so a rolling update would just fail to schedule the new pod anyway.
+  # Recreate makes the resulting brief outage on every rollout explicit
+  # instead of surfacing as a confusing stuck deployment.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+      app.kubernetes.io/part-of: goodtribes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: goodtribes
+    spec:
+      # Nothing here talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: "postgres:16-alpine"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5432
+              protocol: TCP
+          # Deliberately NOT runAsNonRoot, NOT readOnlyRootFilesystem, and NOT
+          # dropping capabilities: the official postgres image's entrypoint
+          # runs as root on first boot specifically to chown/initdb the
+          # mounted PVC (needs CAP_CHOWN/CAP_DAC_OVERRIDE, which a blanket
+          # capability drop would remove even from root) — untested against
+          # this cluster's actual PVC state, so not safe to guess at blind.
+          # allowPrivilegeEscalation:false is the one hardening flag that's
+          # always safe regardless (it only blocks gaining NEW privileges via
+          # e.g. a setuid binary, never removes what the process already has).
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 512Mi
+          envFrom:
+            - secretRef:
+                name: goodtribes-secret
+          env:
+            - name: POSTGRES_DB
+              value: "goodtribes"
+            - name: POSTGRES_USER
+              value: "goodtribes"
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+              subPath: data
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - goodtribes
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - goodtribes
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: postgres-data
+          persistentVolumeClaim:
+            claimName: goodtribes-postgres
+---
+# Source: goodtribes/templates/redis-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: goodtribes-redis
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+    app.kubernetes.io/name: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+      app.kubernetes.io/part-of: goodtribes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/part-of: goodtribes
+    spec:
+      # Nothing here talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      containers:
+        - name: redis
+          image: "redis:7-alpine"
+          imagePullPolicy: IfNotPresent
+          # allowPrivilegeEscalation:false is always safe. Not runAsNonRoot:
+          # this command bypasses the official image's own entrypoint
+          # (which normally handles dropping to a non-root user), and there's
+          # no PVC here to worry about chown-ing — likely safe to harden
+          # further, but unverified against this specific image tag without
+          # live testing, so left for a human with cluster access to confirm.
+          securityContext:
+            allowPrivilegeEscalation: false
+          # Run through a shell so $REDIS_PASSWORD is expanded by sh, not by
+          # Kubernetes. K8s only substitutes $(VAR) from the container's `env`
+          # list — never from `envFrom` — so the previous $(REDIS_PASSWORD) form
+          # was passed through literally and Redis came up with "$(REDIS_PASSWORD)"
+          # as its actual password.
+          command:
+            - sh
+            - -c
+            - 'exec redis-server --requirepass "$REDIS_PASSWORD" --save "" --appendonly no'
+          ports:
+            - containerPort: 6379
+              protocol: TCP
+          resources:
+            limits:
+              cpu: 250m
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          envFrom:
+            - secretRef:
+                name: goodtribes-secret
+          env:
+          # Probes need the same treatment: $(VAR) is never expanded in exec
+          # probe commands at all. Grep for PONG so a wrong password fails the
+          # probe instead of passing on redis-cli's zero exit code.
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG'
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG'
+            initialDelaySeconds: 15
+            periodSeconds: 20
+---
+# Source: goodtribes/templates/app-cronjobs.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: goodtribes-cron-digest
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  schedule: "0 8 * * 1"
+  timeZone: "Europe/Stockholm"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 360
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: goodtribes
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          containers:
+            - name: cron
+              image: "curlimages/curl:8.11.1"
+              securityContext:
+                allowPrivilegeEscalation: false
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  curl -sfS --max-time 300 -X POST \
+                    -H "Authorization: Bearer $CRON_SECRET" \
+                    -H "Content-Type: application/json" \
+                    http://goodtribes-frontend:3000/api/cron/digest
+              envFrom:
+                - secretRef:
+                    name: goodtribes-secret
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+---
+# Source: goodtribes/templates/app-cronjobs.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: goodtribes-cron-process-outbox
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: "Europe/Stockholm"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 180
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: goodtribes
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          containers:
+            - name: cron
+              image: "curlimages/curl:8.11.1"
+              securityContext:
+                allowPrivilegeEscalation: false
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  curl -sfS --max-time 120 -X POST \
+                    -H "Authorization: Bearer $CRON_SECRET" \
+                    -H "Content-Type: application/json" \
+                    http://goodtribes-frontend:3000/api/cron/process-outbox
+              envFrom:
+                - secretRef:
+                    name: goodtribes-secret
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+---
+# Source: goodtribes/templates/github-sync-cronjob.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: goodtribes-github-sync
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: goodtribes
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          containers:
+            - name: github-sync
+              image: "curlimages/curl:8.11.1"
+              securityContext:
+                allowPrivilegeEscalation: false
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  curl -sfS --max-time 240 -X POST \
+                    -H "Authorization: Bearer $CRON_SECRET" \
+                    -H "Content-Type: application/json" \
+                    http://goodtribes-frontend:3000/api/cron/github-sync
+              envFrom:
+                - secretRef:
+                    name: goodtribes-secret
+---
+# Source: goodtribes/templates/minio-backup-cronjob.yaml
+# Protects goodtribes-public/goodtribes-private (user-uploaded files/images —
+# original, non-derived content, unlike Meilisearch's index which is
+# rebuildable from Postgres) against accidental deletion or bucket
+# corruption. Runs `mc mirror` WITHOUT --remove into a dedicated backup
+# bucket: only new/changed objects are copied each run (cheap, incremental),
+# and an object deleted from the live bucket simply stays behind in the
+# mirror rather than being removed there too — that's the actual protection
+# this buys. No pruning/retention window, unlike the Postgres dump job:
+# there's nothing to prune, since this never grows beyond roughly the live
+# buckets' own size (it doesn't keep dated snapshots).
+#
+# Known limitation, same as the Postgres backup job: this MinIO instance
+# backs up to itself (the mirror bucket lives on the same MinIO/PVC as the
+# buckets it's protecting), so it does NOT protect against total loss of
+# MinIO's own volume — only against accidental deletion/overwrite within the
+# live buckets. True off-cluster redundancy needs a separate destination
+# (e.g. `mc mirror` to an external S3-compatible target), which needs a
+# vendor account/credentials this chart doesn't have configured.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: goodtribes-minio-backup
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  schedule: "30 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: goodtribes
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          imagePullSecrets:
+            - name: ghcr-pull-secret
+          containers:
+            - name: mirror
+              image: "ghcr.io/goodtribes-org/goodtribes.org/mc:RELEASE.2025-08-13T08-35-41Z"
+              securityContext:
+                allowPrivilegeEscalation: false
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  mc alias set local http://goodtribes-minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+                  mc mirror --quiet local/goodtribes-public "local/goodtribes-object-backups/goodtribes-public"
+                  mc mirror --quiet local/goodtribes-private "local/goodtribes-object-backups/goodtribes-private"
+              envFrom:
+                - secretRef:
+                    name: goodtribes-secret
+---
+# Source: goodtribes/templates/postgres-backup-cronjob.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: goodtribes-postgres-backup
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: goodtribes
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          imagePullSecrets:
+            - name: ghcr-pull-secret
+          volumes:
+            - name: backup
+              emptyDir: {}
+          initContainers:
+            # Dumps to a shared emptyDir first; the sidecar below uploads it to
+            # MinIO. Two containers instead of one image with both pg_dump and
+            # mc installed.
+            - name: pg-dump
+              image: "postgres:16-alpine"
+              securityContext:
+                allowPrivilegeEscalation: false
+              # $VAR is expanded by sh, not Kubernetes — envFrom vars are never
+              # substituted via the $(VAR) syntax (see redis-deployment.yaml
+              # for the incident this convention comes from).
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+                  FILENAME="goodtribes-${STAMP}.dump"
+                  PGPASSWORD="$POSTGRES_PASSWORD" pg_dump \
+                    -h goodtribes-postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+                    --format=custom --file "/backup/${FILENAME}"
+                  echo "$FILENAME" > /backup/latest-filename
+              envFrom:
+                - secretRef:
+                    name: goodtribes-secret
+              env:
+                - name: POSTGRES_DB
+                  value: "goodtribes"
+                - name: POSTGRES_USER
+                  value: "goodtribes"
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          containers:
+            - name: upload-and-prune
+              image: "ghcr.io/goodtribes-org/goodtribes.org/mc:RELEASE.2025-08-13T08-35-41Z"
+              securityContext:
+                allowPrivilegeEscalation: false
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  mc alias set local http://goodtribes-minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+                  FILENAME="$(cat /backup/latest-filename)"
+                  mc cp "/backup/${FILENAME}" "local/goodtribes-backups/${FILENAME}"
+                  # Prune anything past the retention window so the bucket
+                  # doesn't grow unbounded.
+                  mc find "local/goodtribes-backups" \
+                    --older-than 14d \
+                    --exec "mc rm {}"
+              envFrom:
+                - secretRef:
+                    name: goodtribes-secret
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+---
+# Source: goodtribes/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: goodtribes-ingress
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+  annotations:
+    acme.cert-manager.io/http01-edit-in-place: "true"
+    cert-manager.io/cluster-issuer: http
+    kubernetes.io/ingress.class: traefik
+    kubernetes.io/tls-acme: "true"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure,web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: goodtribes.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: goodtribes-frontend
+                port:
+                  number: 3000
+    - host: www.goodtribes.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: goodtribes-frontend
+                port:
+                  number: 3000
+  tls:
+    - hosts:
+      - goodtribes.org
+      - www.goodtribes.org
+      secretName: goodtribes-tls
+---
+# Source: goodtribes/templates/minio-init-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: goodtribes-minio-init
+  namespace: goodtribes
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: goodtribes
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      containers:
+        - name: minio-init
+          image: "ghcr.io/goodtribes-org/goodtribes.org/mc:RELEASE.2025-08-13T08-35-41Z"
+          securityContext:
+            allowPrivilegeEscalation: false
+          command:
+            - /bin/sh
+            - -c
+            - |
+              mc alias set local http://goodtribes-minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+              mc mb --ignore-existing local/goodtribes-public
+              mc mb --ignore-existing local/goodtribes-private
+              mc mb --ignore-existing local/goodtribes-backups
+              mc mb --ignore-existing local/goodtribes-object-backups
+              mc anonymous set public local/goodtribes-public
+          envFrom:
+            - secretRef:
+                name: goodtribes-secret
