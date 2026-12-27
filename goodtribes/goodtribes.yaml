@@ -4,6 +4,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: goodtribes
+
 ---
 # Source: goodtribes/templates/resourcequota.yaml
 # Caps total namespace resource consumption — directly relevant to the
@@ -40,6 +41,7 @@ spec:
     requests.memory: 4Gi
     limits.cpu: "10"
     limits.memory: 8Gi
+
 ---
 # Source: goodtribes/templates/limitrange.yaml
 # Every Deployment container already sets its own explicit resources, but
@@ -66,6 +68,7 @@ spec:
       default:
         cpu: 500m
         memory: 256Mi
+
 ---
 # Source: goodtribes/templates/frontend-pdb.yaml
 apiVersion: policy/v1
@@ -82,6 +85,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: frontend
       app.kubernetes.io/part-of: goodtribes
+
 ---
 # Source: goodtribes/templates/ghcr-pull-secret.yaml
 apiVersion: v1
@@ -92,6 +96,7 @@ metadata:
 type: kubernetes.io/dockerconfigjson
 data:
   .dockerconfigjson: eyJhdXRocyI6eyJnaGNyLmlvIjp7ImF1dGgiOiJUbWxyYkdGelIzVnVibUZ6T21kb2IxOWlaVlpWZEd0cVVITmtaREZWU1ZCMlUxUXdkRWRYU0dwbVdrMWpaell3TjJ4RU4xST0ifX19
+
 ---
 # Source: goodtribes/templates/meilisearch-pvc.yaml
 apiVersion: v1
@@ -108,6 +113,7 @@ spec:
   resources:
     requests:
       storage: 5Gi
+
 ---
 # Source: goodtribes/templates/minio-pvc.yaml
 apiVersion: v1
@@ -124,6 +130,7 @@ spec:
   resources:
     requests:
       storage: 20Gi
+
 ---
 # Source: goodtribes/templates/postgres-pvc.yaml
 apiVersion: v1
@@ -140,6 +147,7 @@ spec:
   resources:
     requests:
       storage: 5Gi
+
 ---
 # Source: goodtribes/templates/frontend-service.yaml
 apiVersion: v1
@@ -166,6 +174,7 @@ spec:
   ports:
     - port: 3000
       targetPort: 3000
+
 ---
 # Source: goodtribes/templates/meilisearch-service.yaml
 apiVersion: v1
@@ -183,6 +192,7 @@ spec:
   ports:
     - port: 7700
       targetPort: 7700
+
 ---
 # Source: goodtribes/templates/minio-service.yaml
 apiVersion: v1
@@ -204,6 +214,7 @@ spec:
     - name: console
       port: 9001
       targetPort: 9001
+
 ---
 # Source: goodtribes/templates/postgres-service.yaml
 apiVersion: v1
@@ -221,6 +232,7 @@ spec:
   ports:
     - port: 5432
       targetPort: 5432
+
 ---
 # Source: goodtribes/templates/redis-service.yaml
 apiVersion: v1
@@ -238,6 +250,7 @@ spec:
   ports:
     - port: 6379
       targetPort: 6379
+
 ---
 # Source: goodtribes/templates/frontend-deployment.yaml
 apiVersion: apps/v1
@@ -276,7 +289,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: frontend
-          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:58edc7f4e8980f2a2a663edfac207242eab4b7ea"
+          image: "ghcr.io/goodtribes-org/goodtribes.org/frontend:407d452831c409dc5dd17a2b747e59a94cd53b1f"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
@@ -359,6 +372,7 @@ spec:
             # pod that was merely busy, never unhealthy. Liveness should catch
             # a wedged process, not slow responses.
             failureThreshold: 6
+
 ---
 # Source: goodtribes/templates/meilisearch-deployment.yaml
 apiVersion: apps/v1
@@ -435,6 +449,7 @@ spec:
         - name: meili-data
           persistentVolumeClaim:
             claimName: goodtribes-meilisearch
+
 ---
 # Source: goodtribes/templates/minio-deployment.yaml
 apiVersion: apps/v1
@@ -514,6 +529,7 @@ spec:
         - name: minio-data
           persistentVolumeClaim:
             claimName: goodtribes-minio
+
 ---
 # Source: goodtribes/templates/postgres-deployment.yaml
 apiVersion: apps/v1
@@ -603,6 +619,7 @@ spec:
         - name: postgres-data
           persistentVolumeClaim:
             claimName: goodtribes-postgres
+
 ---
 # Source: goodtribes/templates/redis-deployment.yaml
 apiVersion: apps/v1
@@ -682,6 +699,7 @@ spec:
                 - 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG'
             initialDelaySeconds: 15
             periodSeconds: 20
+
 ---
 # Source: goodtribes/templates/app-cronjobs.yaml
 apiVersion: batch/v1
@@ -734,6 +752,7 @@ spec:
                 requests:
                   cpu: 10m
                   memory: 16Mi
+
 ---
 # Source: goodtribes/templates/app-cronjobs.yaml
 apiVersion: batch/v1
@@ -786,6 +805,7 @@ spec:
                 requests:
                   cpu: 10m
                   memory: 16Mi
+
 ---
 # Source: goodtribes/templates/github-sync-cronjob.yaml
 apiVersion: batch/v1
@@ -829,6 +849,7 @@ spec:
               envFrom:
                 - secretRef:
                     name: goodtribes-secret
+
 ---
 # Source: goodtribes/templates/minio-backup-cronjob.yaml
 # Protects goodtribes-public/goodtribes-private (user-uploaded files/images —
@@ -892,6 +913,7 @@ spec:
               envFrom:
                 - secretRef:
                     name: goodtribes-secret
+
 ---
 # Source: goodtribes/templates/postgres-backup-cronjob.yaml
 apiVersion: batch/v1
@@ -981,6 +1003,7 @@ spec:
               volumeMounts:
                 - name: backup
                   mountPath: /backup
+
 ---
 # Source: goodtribes/templates/ingress.yaml
 apiVersion: networking.k8s.io/v1
@@ -1064,3 +1087,4 @@ spec:
           envFrom:
             - secretRef:
                 name: goodtribes-secret
+
